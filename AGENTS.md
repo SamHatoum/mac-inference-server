@@ -121,9 +121,14 @@ You are working on a headless Mac inference server. Read this whole file, `READM
 - **LFM3 Omni** allows one realtime voice session at a time. A second one gets close code 1013.
 - **Kokoro** rejects the voice `"default"`; use e.g. `af_heart`.
 - **Removing the old Tailscale app's system extension** left its VPN profile with `OnDemandEnabled`, which silently blocked all outbound user TCP. See `docs/troubleshooting.md`.
-- **The debloat tool:**
-  - It also disabled `diagnosticd`, so `log show` is empty. Debug by sampling instead (`sample`, `heap`, `leaks`, `ps`).
-  - It tried to disable coreaudiod under the wrong label (`com.apple.coreaudiod`); the real label is `com.apple.audio.coreaudiod`.
+- **The debloat** (see docs/01 "Debloat"; snapshot in `server/system/debloat/`, applied by `install/05-debloat.sh`, needs SIP off):
+  - `diagnosticd` is off, so `log show` is empty. Debug by sampling instead (`sample`, `heap`, `leaks`, `ps`).
+  - iCloud, App Store, Apple ID and Software Update daemons are off. If something needs them (e.g. an App Store install), re-enable the label temporarily with `sudo launchctl enable`, reboot, and disable it again after.
+  - The owner's history also has `com.apple.coreaudiod` (wrong label, no effect) and `bluetoothd` (the leak). Neither is in the snapshot and the script refuses them.
+
+## Building a new machine
+
+The owner wants new machines automated as far as possible. Drive `laptop/new-machine.sh` from the laptop. It stops at each manual gate with exact instructions; relay those to the owner and wait. The gates: FileVault off, Command Line Tools, Homebrew, SIP off (Recovery), the sudo password (once), approving the Tailscale login URL, and logging out of the GUI at the end. Everything else is scripted; if you find yourself doing a step by hand, add it to a script in `server/install/` and to docs/.
 
 ## When you finish
 

@@ -5,7 +5,7 @@ source "$(dirname "$0")/common.sh"
 need_sudo
 
 log "never sleep on power (lid closed, headless)"
-sudo pmset -a sleep 0 disksleep 0
+sudo pmset -a sleep 0 disksleep 0 displaysleep 5   # display sleep 5 min, as the owner set it
 sudo pmset -a womp 1            # wake for network access
 sudo pmset -a autorestart 1 2>/dev/null || true   # start after power failure, where supported
 # The reference box also has a third-party 'disablesleep-by-power-source' helper the owner installed before this

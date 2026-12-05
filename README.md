@@ -61,11 +61,12 @@ The services are all system LaunchDaemons that start at boot with nobody logged 
 
 ## Quick start (new machine)
 
-1. Read `docs/01-base-macos.md`. It requires FileVault off, sleep off and Remote Login on, and explains the debloat warnings.
-2. On the laptop, clone this repo, copy `server/config.example.env` to `server/config.env` and fill it in. Then add the SSH aliases from `laptop/ssh-config.example`.
-3. Run `laptop/push.sh` to copy the repo to the server. Then on the server, run `bash ~/mac-inference-server/server/install.sh`. It asks before each step.
-4. On the laptop, run `llama-swap-ui/update.sh` to build and deploy the web UI.
-5. Check everything with `server/install/99-verify.sh` on the server. Then run `HOST=llm laptop/drift.sh` on the laptop.
+1. **At the machine:** follow "Prep at the machine" in `docs/01-base-macos.md`: FileVault off, Remote Login on, Command Line Tools, Homebrew, and **SIP off from Recovery**. These are the only steps a person must do there.
+2. **On the laptop:** clone this repo, copy `server/config.example.env` to `server/config.env` and fill it in, add the SSH aliases from `laptop/ssh-config.example` (`ssh-copy-id` once), and put `HOST=<alias>` in `laptop/local.env`.
+3. **Run `laptop/new-machine.sh`.** It checks the manual gates, copies the repo, adds a temporary sudo rule (asks for the password once, removes it at the end), then runs every install step in order: preflight, **debloat** (with a reboot and a coreaudiod check), system tuning, packages, models, media, decision models, config, services, the web UI build, Tailscale (you approve its login URL) and verification. `--yes` skips the per-step questions; pass step names to run only those.
+4. Finish with docs/09 (log out of the GUI, reboot, verify) and `laptop/drift.sh`.
+
+Prefer doing it by hand? `server/install.sh` on the server runs the same steps, asking before each.
 
 Connecting a client:
 

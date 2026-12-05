@@ -2,27 +2,56 @@
 
 Reference machine: MacBook Pro 16" (Mac14,6), M2 Max 38-core GPU, 96 GB, 2 TB, macOS 26.7.3. It runs on power with the lid closed and is wired to Ethernet through a USB-C adapter.
 
-## Done by hand at the machine, before anything else
+## Prep at the machine (in this order)
 
-These were already in place when the automated setup started. Do them with a display and keyboard attached.
+These need a person with a display and keyboard. Everything after this section is scripted: `laptop/new-machine.sh` checks each gate below and stops with instructions if one is missing.
 
-| Setting | How | Why |
+1. **Setup assistant:** create the admin account (it becomes `SERVER_USER` in `config.env`). Skip Apple ID, Siri, Screen Time and analytics.
+2. **FileVault off** (System Settings → Privacy & Security → FileVault). An encrypted disk waits at the unlock screen after every reboot, so the box could never come back on its own. Wait until decryption finishes.
+3. **Remote Login on** (System Settings → General → Sharing → Remote Login), so every later step can run over SSH.
+4. **No automatic login** (Users & Groups). The server runs logged out (docs/09).
+5. **Command Line Tools:** `xcode-select --install`. Full Xcode is not needed.
+6. **Homebrew:** `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`
+7. **Turn SIP (System Integrity Protection) off.** This was done on the reference server. It is what lets the debloat stick: with SIP on, macOS re-enables most disabled services at every boot. Apple Silicon steps:
+   1. Shut down. Press and hold the power button until "Loading startup options" appears.
+   2. Choose **Options → Continue**, pick the admin user and enter its password.
+   3. Menu bar **Utilities → Terminal**, run `csrutil disable`, answer `y`, enter the password.
+   4. Restart and log in once. `csrutil status` must say `disabled`.
+
+   Only SIP itself is off. On the reference server, Authenticated Root (signed system volume) and Gatekeeper stay **on**, FileVault is off (step 2), and the macOS application firewall is off: nothing listens beyond localhost except through Tailscale (docs/02). To restore SIP later: the same Recovery steps with `csrutil enable`.
+
+**Check:** `fdesetup status` (Off), `csrutil status` (disabled), `xcode-select -p`, `brew --version`. `server/install/00-preflight.sh` prints all of these.
+
+## Debloat (what the owner did, and how to reproduce it)
+
+The owner slimmed macOS down before the automated setup started. Their shell history shows these steps, in roughly this order. `server/install/05-debloat.sh` reproduces the **result** from a snapshot; it does not rerun the third-party tool.
+
+| What the owner ran | Effect | Reproduced by |
 |---|---|---|
-| Admin user account | Setup assistant | Every service runs as this user. It is `SERVER_USER` in `config.env` |
-| **FileVault off** | System Settings → Privacy & Security → FileVault | An encrypted disk stops at the unlock screen after a reboot, so there is no unattended boot |
-| Remote Login (SSH) on | System Settings → General → Sharing → Remote Login | Every later step happens over SSH |
-| No automatic login | Users & Groups → Automatically log in: Off | The box runs logged out (step 9) |
-| Sleep off | `sudo pmset -a sleep 0 disksleep 0` (also done in `install/10-system.sh`) | Lid closed, headless |
-| Spotlight indexing off | `sudo mdutil -a -i off` | Indexing hundreds of GB of weights is wasted I/O |
-| Homebrew | https://brew.sh | Packages |
-| Command Line Tools | `xcode-select --install` | git and the compiler for the llama.cpp build. **Full Xcode is not needed.** The reference box had Xcode once; it has only CLT now |
-| SIP off (optional) | Recovery → `csrutil disable` | **Not needed to run the server.** It was off on the reference box, which made the root-cause debugging (memory tools on coreaudiod) and the system-extension cleanup possible |
+| [mac-os-debloat](https://github.com/OleksandrKrupko/mac-os-debloat) (tried through curl \| python3, npx and Homebrew), choosing **disable all** with SIP off | ~300 Apple launchd services off: Siri, Apple Intelligence, telemetry and crash reporting, ads, iCloud/App Store/Apple ID daemons, Family, Game Center, Safari sync, Photos/Music/News helpers, `diagnosticd` (so `log show` is empty) | `05-debloat.sh` (snapshot in `server/system/debloat/`) |
+| `launchctl bootout` of Stocks, ReplayKit (`replayd`), spell check (`applespell`), universal access agents; `findmylocateagent`, `searchpartyd` | Stopped them for that session only (bootout does not persist) | The persistent ones are in the snapshot |
+| `sudo mdutil -a -i off`, `pkill` of Spotlight processes | Spotlight indexing off | `05-debloat.sh` and `10-system.sh` |
+| `sudo pmset -a sleep 0 disksleep 0 displaysleep 5 autorestart 1` | Never sleeps, restarts after power loss | `10-system.sh` (adds `disablesleep 1`, `womp 1`) |
+| `sudo launchctl disable system/com.apple.bluetoothd`, `…/com.apple.BlueTool`, `…/com.apple.bluetoothuiservice`, `gui/501/com.apple.bluetoothUIServer` | **bluetoothd off caused the coreaudiod leak (below).** The other three are harmless and stay off | `05-debloat.sh` keeps the three; bluetoothd is **re-enabled**, radio off |
+| `sudo kextunload` of `IOAudioFamily` / `IOAudio2Family` | No effect (kexts in use; still loaded) | Not reproduced |
+| `sudo launchctl disable/bootout system/com.apple.coreaudiod` | No effect: the real label is `com.apple.audio.coreaudiod`. Disabling the real one breaks audio | Not reproduced; `05-debloat.sh` refuses it |
+| `sudo sysctl iogpu.wired_limit_mb=93388` | Lets the GPU use ~91 GB | `10-system.sh` + boot LaunchDaemon |
+| [mac-ac-disablesleep](https://github.com/Younonggg/mac-ac-disablesleep) helper (`com.local.disablesleep-by-power-source`, built with the CLT SDK) | Keeps the Mac awake on AC power | Not needed: `pmset -a disablesleep 1` in `10-system.sh` does the same |
+| Installed agent CLIs: Claude Code, Codex, Grok | Tools for working on the box | Optional; not part of the server |
 
-**What the owner had already installed or done:**
-- oMLX app 0.8.5.dev1 (since replaced by 0.8.5), Homebrew llama-swap v278, and nine models downloaded through the oMLX app.
-- Spotlight off.
-- A third-party sleep-prevention helper, `com.local.disablesleep-by-power-source` (LaunchDaemon plus `/Library/PrivilegedHelperTools` binary).
-- **A "macOS debloat" script.** It caused the worst problem we hit; see below.
+Claude later added Find My, location, AirDrop Wi-Fi, the Wi-Fi menu agent, push (`apsd`) and asset downloads (`mobileassetd`) (`server/system/disabled-services.txt`, applied by `10-system.sh`). They are in the snapshot too.
+
+**What you lose with this set:** Siri and Apple Intelligence, iCloud sync, App Store and Apple ID sign-in, Software Update notifications, Time Machine, AirPlay and Handoff, printing, Find My, crash reports and `log show`. None of it matters for a headless inference box in a cupboard; the owner explicitly wants no "just in case" services.
+
+**Apply / preview / undo** (on the server, sudo, SIP off):
+
+```sh
+bash ~/mac-inference-server/server/install/05-debloat.sh --dry-run   # list
+bash ~/mac-inference-server/server/install/05-debloat.sh             # apply, then reboot
+bash ~/mac-inference-server/server/install/05-debloat.sh --undo      # re-enable all, then reboot
+```
+
+To keep one service, delete its line from `server/system/debloat/system.txt` or `user.txt`. To re-snapshot a server whose set has changed: `launchctl print-disabled system` and `launchctl print-disabled user/$(id -u)`, keeping the header comments.
 
 ## Laptop → server SSH (key only)
 
@@ -67,7 +96,7 @@ Also done by hand on the reference box:
 
 ### ⚠️ Never disable `bluetoothd`
 
-The debloat script disabled `bluetoothd`. After that, `coreaudiod` grew by about **5 GB per hour**, reaching 46 GB and pushing the machine into swap.
+The owner disabled `bluetoothd` by hand during the debloat. After that, `coreaudiod` grew by about **5 GB per hour**, reaching 46 GB and pushing the machine into swap.
 
 **Cause:** coreaudiod loads Apple's Bluetooth audio HAL plugin, which reconnects to a `bluetoothd` XPC service in a tight loop when the daemon is missing. Every attempt leaks a string; we found 32 million of them.
 
@@ -79,7 +108,7 @@ sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.bluetoot
 sudo defaults write /Library/Preferences/com.apple.Bluetooth ControllerPowerState -int 0   # radio off
 ```
 
-`bluetoothd` costs about 31 MB with the radio off. The debloat script also tried to disable coreaudiod under the wrong label (`com.apple.coreaudiod` instead of `com.apple.audio.coreaudiod`), and it disabled `diagnosticd`, so `log show` is empty.
+`bluetoothd` costs about 31 MB with the radio off. The owner also tried to disable coreaudiod under the wrong label (`com.apple.coreaudiod` instead of `com.apple.audio.coreaudiod`), which did nothing; the debloat tool disabled `diagnosticd`, so `log show` is empty.
 
 **Rule:** after disabling anything, watch it:
 

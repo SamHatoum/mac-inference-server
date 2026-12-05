@@ -3,8 +3,8 @@
 Dates are 2026, Pacific time. Each entry says what changed on the reference server and why.
 
 ## Before this project (owner, by hand)
-- MacBook Pro M2 Max 96 GB / 2 TB on macOS 26.7: FileVault off, SIP off, Spotlight indexing off, sleep disabled (third-party `disablesleep-by-power-source` helper), Xcode/CLT, Homebrew.
-- A macOS debloat script was run (it disabled `bluetoothd`, `diagnosticd`, audio analytics and others, and tried to disable coreaudiod).
+- MacBook Pro M2 Max 96 GB / 2 TB on macOS 26.7: FileVault off, SIP off (Recovery, `csrutil disable`), Spotlight indexing off, `pmset sleep 0 disksleep 0 displaysleep 5 autorestart 1`, sleep helper `mac-ac-disablesleep` (built with the CLT SDK), Homebrew, agent CLIs (Claude Code, Codex, Grok).
+- Debloat (from the owner's shell history): mac-os-debloat "disable all" (~300 launchd services incl. `diagnosticd`), plus by hand: `bluetoothd`, `BlueTool`, `bluetoothuiservice`/`bluetoothUIServer` disabled, bootouts of Stocks/ReplayKit/spell check/accessibility agents/Find My, a no-op `com.apple.coreaudiod` disable (wrong label) and no-op audio kext unloads.
 - Installed the oMLX desktop app 0.8.5.dev1 and Homebrew llama-swap v278. About nine MLX models (~373 GB) downloaded through oMLX. Tailscale desktop app (standalone).
 - Parrot audio HAL plugin installed.
 - Read a ChatGPT plan ("llama-swap in front of oMLX", with a setup bundle) and a Google AI overview. We used the plan's architecture, not its bundle.
@@ -45,3 +45,5 @@ Dates are 2026, Pacific time. Each entry says what changed on the reference serv
 - Per-model image capabilities (`MEDIA` → llama-swap `metadata.controls`).
 - Per-model thinking profiles (`THINK` → llama-swap `metadata.thinking`).
 - This repository created to reproduce the whole setup.
+- Debloat made reproducible: snapshot of the server's disabled services (`server/system/debloat/`, 306 labels) applied by `install/05-debloat.sh` (needs SIP off; refuses bluetoothd/coreaudiod; `--dry-run`, `--undo`). Prep section of docs/01 rewritten from the owner's shell history.
+- `laptop/new-machine.sh`: drives a fresh Mac through every step from the laptop, stopping only at the manual gates.
