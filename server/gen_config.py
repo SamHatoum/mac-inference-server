@@ -92,10 +92,24 @@ THINK={
  "code-flint-40b":{"mode":"always","budget":True},
  "chat-kimi-linear-48b":{"mode":"none"},
 }
+
+# What each image model accepts (from each pack's README and mlx-serve 26.11.4's own UI).
+# Exposed as meta.llamaswap.controls; the playground's Images tab builds its panel from it.
+#   steps: null = fixed by the model · guidance: CFG range (needs a negative prompt to act)
+#   edit: max reference images besides the source · img2img: image + strength variations
+_SQ=["1024x1024","1152x896","896x1152","1344x768","768x1344","768x768","512x512"]
+MEDIA={
+ "image-qwen-turbo":{"kind":"image","steps":None,"fixedSteps":8,"guidance":{"min":1,"max":10,"default":1},"negative":True,"edit":9,"img2img":True,"transparent":True,"sizes":_SQ,"min":256,"max":2048,"align":16},
+ "image-minimax-h3":{"kind":"image","steps":None,"fixedSteps":6,"guidance":None,"negative":False,"edit":15,"img2img":False,"sizes":["2048x2048","2688x1536","1536x2688","2304x1792","1792x2304","4096x4096","1024x1024"],"min":16,"max":6272,"align":16},
+ "image-z-turbo":{"kind":"image","steps":{"min":1,"max":20,"default":9},"guidance":None,"negative":False,"edit":0,"img2img":False,"sizes":_SQ,"min":256,"max":2048,"align":16},
+ "edit-mage-flow":{"kind":"edit","steps":None,"fixedSteps":4,"guidance":None,"negative":False,"edit":3,"editOnly":True,"img2img":False,"sizes":["1024x1024","1152x896","896x1152","768x768"],"min":256,"max":2048,"align":16},
+}
 import json as _json
 def metablock(mid):
-    t=THINK.get(mid)
-    return f"\n    metadata:\n      thinking: {_json.dumps(t)}" if t else ""
+    lines=[]
+    if mid in THINK: lines.append(f"      thinking: {_json.dumps(THINK[mid])}")
+    if mid in MEDIA: lines.append(f"      controls: {_json.dumps(MEDIA[mid])}")
+    return "\n    metadata:\n"+"\n".join(lines) if lines else ""
 
 def capblock(mid):
     i,o,t=CAPS[mid]

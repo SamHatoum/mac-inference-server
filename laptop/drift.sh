@@ -2,6 +2,9 @@
 # Show differences between this repo and what is actually deployed on the server.
 # Run before and after any change; a new agent session should run it first.
 set -euo pipefail
+# Local overrides (git-ignored), e.g. HOST=my-ssh-alias
+_LOCAL_ENV="$(cd "$(dirname "$0")" && pwd)/local.env"
+[[ -f "$_LOCAL_ENV" ]] && source "$_LOCAL_ENV"
 HOST="${HOST:-llm}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

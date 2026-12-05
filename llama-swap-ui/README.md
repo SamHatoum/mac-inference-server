@@ -1,13 +1,29 @@
-# llama-swap UI extension kit: placeholder
+# llama-swap playground extensions
 
-The kit is being finished in another working copy and **will be moved in here**: `src/`, `upstream.patch`, `update.sh` and its own README.
+Extends llama-swap's web UI. Everything lives in new files except the edits in `upstream.patch`.
 
-Everything in this repo assumes it lives at `llama-swap-ui/`, with:
-
-| Path | What |
+| Where | What it does |
 |---|---|
-| `src/` | New files only, copied into llama-swap's `ui/src/` at build time (`**/ext/**`, so upgrades never conflict) |
-| `upstream.patch` | The few edits to llama-swap's own files (tab list, Chat controls hook, sidebar, model selector, routes) |
-| `update.sh` | Run on the **laptop** (the server has no Node). It reads the server's llama-swap version, clones that tag, copies `src/`, `git apply --3way upstream.patch`, `npm ci`, svelte-check, vitest and build, then rsyncs to `~/inference/ui-ext` |
+| **Every playground tab** | Model picker + workspace + a **Controls side panel** (`ext/ControlsLayout.svelte`, `ControlSection`, `SliderRow`): a column on wide screens, an overlay on phones, open/closed remembered per tab. |
+| **Chat** | Panel: system prompt, model-aware thinking (from `metadata.thinking`), sampling presets, output format with a visual schema builder (or drafted by the model), tools with a result loop, seed/stop/penalties, endpoint, history. JSON replies are checked against the schema. |
+| **Images** (`ext/ImagesInterface.svelte`) | Controls built from the model's `metadata.controls`: sizes, batch, seed lock, steps, guidance, negative prompt, edit with references, variations, transparency. |
+| **Video** (`ext/VideoInterface.svelte`) | LTX 2.5 via `/upstream/<model>/v1/video/generations`: quality recipes, pipeline, size grid, frames, steps, CFG, STG, refine, keyframes, soundtrack. MP4 encoded in the browser (WebCodecs + mp4-muxer), so the server needs no ffmpeg. |
+| **Speech / Transcription** (`ext/SpeechExtInterface.svelte`, `ext/TranscribeInterface.svelte`) | oMLX's full request options: voices, cloning, speed, language, style, sampling, formats / language, vocabulary hint, subtitles, speaker turns, streaming, mic recording. |
+| **Realtime / Decide** | Settings moved into the panel (Realtime adds voice and reply cap; Decide adds an act/review threshold). |
+| **History** | Chat keeps 50 conversations; media outputs are kept in IndexedDB (`lib/ext/mediaHistory.ts`) behind a history icon on each tab. |
+| **Connect** page | Base URL, key placeholder, TypeScript/curl examples per model category. |
+| Elsewhere | Tab-relevant models only (auto-selects the first fit), display names in the sidebar, Rerank and Load Test removed. |
 
-The UI uses one pattern on every playground tab: model picker, workspace, and a **Controls side panel** with that model type's fine controls. The panel is a column on wide screens and an overlay on phones. See `docs/08-web-ui.md`.
+## How it is served
+
+The server's Caddy (`~/inference/Caddyfile`) serves `/ui/*` from `~/inference/ui-ext/` and proxies everything else to llama-swap. Only the browser UI behind the Tailscale login uses it; apps on `:8000` are unaffected. To go back to stock, delete the `@ui` block in the Caddyfile and restart Caddy.
+
+## Files
+
+- `src/` — new files, copied into llama-swap's `ui/src/` (no conflicts on upgrade).
+- `upstream.patch` — the only edits to llama-swap's own files: `ChatInterface.svelte` (Controls panel, tool turns, JSON display), `RealtimeInterface.svelte` (settings into the panel), `chatApi.ts` (an `extra` body field), `HistoryMenu.svelte` (icon button), `DocsInterface.svelte` (history limit), tab list and map, sidebar, model selector, speech voices, the Connect route. Regenerate it from a patched checkout with `git diff -- ui/src > upstream.patch`.
+- `update.sh` — builds for the llama-swap version the server runs, runs llama-swap's type check and tests, deploys.
+
+## Upgrading
+
+After `brew upgrade llama-swap` on the server, run `./update.sh` here (the ssh host comes from `../laptop/local.env`, default alias `llm`). If the patch stops applying, the script says so and leaves the checkout for you (or Claude) to fix.

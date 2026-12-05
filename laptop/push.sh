@@ -4,6 +4,9 @@
 #   laptop/push.sh 70-config            copy, then run server/install/70-config.sh on the server
 # HOST defaults to the ssh alias "llm" (see laptop/ssh-config.example).
 set -euo pipefail
+# Local overrides (git-ignored), e.g. HOST=my-ssh-alias
+_LOCAL_ENV="$(cd "$(dirname "$0")" && pwd)/local.env"
+[[ -f "$_LOCAL_ENV" ]] && source "$_LOCAL_ENV"
 HOST="${HOST:-llm}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 rsync -a --delete --exclude .git --exclude node_modules --exclude 'llama-swap-ui/**/node_modules' \

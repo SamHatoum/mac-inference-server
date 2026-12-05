@@ -50,10 +50,15 @@ If the repo ships **custom code** (`*.py` files and `auto_map` in `config.json`)
      | Qwen3.6, Qwen3.5 122B, Laguna, Gemma 4, MiniCPM, Qwen3-Omni | toggle only |
      | Flint | always |
      | Kimi | none |
-4. **`_EXTRA`:** per-model oMLX settings.
+4. **`MEDIA` (every image or edit model needs an entry):** what the Images tab offers for it, published as `metadata.controls`.
+   - Read the pack's README and mlx-serve's own image pane (`app-web/src/lib/state/image-state.svelte.ts` at the tag the server runs).
+   - Fields: `steps` (`{min,max,default}`, or `null` with `fixedSteps` when the model ignores it), `guidance` (`{min,max,default}` or `null`), `negative`, `edit` (max reference images besides the source, 0 = no edits), `editOnly`, `img2img` (image + strength), `transparent`, `sizes`, `min`/`max`/`align`.
+   - Test one generation per mode in the Images tab.
+   - Video models: the Video tab is built for LTX 2.x on mlx-serve (quality recipes, pipeline, CFG/STG, refine steps, keyframes, soundtrack). A different video family needs its own profile in `VideoInterface.svelte`; see mlx-serve's `video-state.svelte.ts`.
+5. **`_EXTRA`:** per-model oMLX settings.
    - **If oMLX lists the model type as ANE-eligible** (`qwen3_5` / `qwen3_5_moe` in 0.8.5), set `qwen35_ane_prefill_enabled: True`. The owner wants it on for every capable model. Forcing it on an ineligible model makes the load fail with "ANE prefill is unavailable".
    - Set `trust_remote_code: True` only after the code review in step 2.
-5. **Groups:** small always-useful audio or embedding models get kind `speech` (the co-resident speech group). Small decision models get the `decide` group. Everything else swaps.
+6. **Groups:** small always-useful audio or embedding models get kind `speech` (the co-resident speech group). Small decision models get the `decide` group. Everything else swaps.
 
 ## 4. Apply and test
 

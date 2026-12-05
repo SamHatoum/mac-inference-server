@@ -1,0 +1,1133 @@
+diff --git a/ui/src/App.svelte b/ui/src/App.svelte
+index cec6d5b..beb8ac8 100644
+--- a/ui/src/App.svelte
++++ b/ui/src/App.svelte
+@@ -49,6 +49,7 @@
+     "/performance": wrap({ asyncComponent: () => import("./routes/Performance.svelte"), loadingComponent: RouteLoading }),
+     "/hardware": wrap({ asyncComponent: () => import("./routes/Hardware.svelte"), loadingComponent: RouteLoading }),
+     "/tailcat": wrap({ asyncComponent: () => import("./routes/Tailcat.svelte"), loadingComponent: RouteLoading }),
++    "/connect": wrap({ asyncComponent: () => import("./routes/ext/Connect.svelte"), loadingComponent: RouteLoading }),
+     "*": wrap({ asyncComponent: () => import("./routes/Activity.svelte"), loadingComponent: RouteLoading }),
+   };
+ 
+@@ -63,6 +64,7 @@
+     "/performance": "Performance",
+     "/hardware": "Hardware",
+     "/tailcat": "Tailcat",
++    "/connect": "Connect",
+   };
+ 
+   // The phone header is tight (sidebar button, title, profile picker), so the
+diff --git a/ui/src/components/AppSidebar.svelte b/ui/src/components/AppSidebar.svelte
+index ff8be22..73f57b9 100644
+--- a/ui/src/components/AppSidebar.svelte
++++ b/ui/src/components/AppSidebar.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { link } from "svelte-spa-router";
+-  import { FerrisWheel, Boxes, Activity, Cat, ScrollText, Gauge, Cpu, Sun, Moon, Monitor, ChevronRight, Settings, CircleQuestionMark, Network } from "@lucide/svelte";
++  import { FerrisWheel, Boxes, Activity, Cat, ScrollText, Gauge, Cpu, Sun, Moon, Monitor, ChevronRight, Settings, CircleQuestionMark, Network, Plug } from "@lucide/svelte";
+   import * as Sidebar from "$lib/components/ui/sidebar/index.js";
+   import * as Collapsible from "$lib/components/ui/collapsible/index.js";
+   import { Button } from "$lib/components/ui/button/index.js";
+@@ -123,7 +123,8 @@
+             <MiddleTruncate text={peerLocalModelID(model)} class="flex-1" />
+           {:else}
+             <span class={`size-2 shrink-0 rounded-full ${dotClass[statusDotColor(model)]}`}></span>
+-            <MiddleTruncate text={model.id} class="flex-1" />
++            <!-- local extension: show the configured display name; the id stays in the tooltip -->
++            <MiddleTruncate text={model.name || model.id} class="flex-1" />
+           {/if}
+         </a>
+       {/snippet}
+@@ -297,6 +298,18 @@
+             </Sidebar.MenuButton>
+           </Sidebar.MenuItem>
+ 
++          <!-- local extension: developer docs -->
++          <Sidebar.MenuItem>
++            <Sidebar.MenuButton isActive={isActive("/connect", $currentRoute)} tooltipContent="Connect">
++              {#snippet child({ props })}
++                <a href="/connect" use:link {...props}>
++                  <Plug />
++                  <span>Connect</span>
++                </a>
++              {/snippet}
++            </Sidebar.MenuButton>
++          </Sidebar.MenuItem>
++
+           <Sidebar.MenuItem>
+             <Collapsible.Root
+               open={$modelsMenuOpen}
+diff --git a/ui/src/components/playground/ChatInterface.svelte b/ui/src/components/playground/ChatInterface.svelte
+index ccd49a6..e7117f9 100644
+--- a/ui/src/components/playground/ChatInterface.svelte
++++ b/ui/src/components/playground/ChatInterface.svelte
+@@ -14,18 +14,20 @@
+   import ModelSelector from "./ModelSelector.svelte";
+   import ChatComposer from "./ChatComposer.svelte";
+   import EmptyState from "../EmptyState.svelte";
+-  import { Settings, Paperclip, SquarePen } from "@lucide/svelte";
++  import { Paperclip, SquarePen, SlidersHorizontal } from "@lucide/svelte";
+   import HistoryMenu from "./HistoryMenu.svelte";
++  import { EXT_HISTORY_LIMIT, bumpHistoryLimit } from "../../lib/ext/upstream";
++  // Local extension: Controls panel, tool calls, JSON output.
++  import ChatControls from "./ext/ChatControls.svelte";
++  import ToolResultForm from "./ext/ToolResultForm.svelte";
++  import JsonCheck from "./ext/JsonCheck.svelte";
++  import { controlsOpen, currentExtras } from "../../lib/ext/chatControls";
++  import { accumulateToolCalls, finalizeToolCalls } from "../../lib/agentLoop";
++  import type { ToolCall } from "../../lib/types";
+   import HistorySettings from "./HistorySettings.svelte";
+   import { createChatHistory } from "../../stores/chatHistory";
+   import { useConversation } from "../../lib/hooks/conversation.svelte";
+   import { Button } from "$lib/components/ui/button/index.js";
+-  import { Input } from "$lib/components/ui/input/index.js";
+-  import { Textarea } from "$lib/components/ui/textarea/index.js";
+-  import { Label } from "$lib/components/ui/label/index.js";
+-  import * as Select from "$lib/components/ui/select/index.js";
+-  import * as Dialog from "$lib/components/ui/dialog/index.js";
+-  import { Tabs, TabsContent, TabsList, TabsTrigger } from "$lib/components/ui/tabs/index.js";
+   import { X } from "@lucide/svelte";
+ 
+   const selectedModelStore = persistentStore<string>("playground-selected-model", "");
+@@ -51,8 +53,8 @@
+     systemPromptStore.set("");
+   }
+ 
+-  /** Chat holds no tool turns; the Docs tab is where tool calling lives. */
+-  type PlainMessage = ChatMessage & { role: "user" | "assistant" | "system" };
++  /** Local extension: tool turns are kept; a reply remembers the format it was asked for. */
++  type PlainMessage = ChatMessage & { format?: "json_object" | "json_schema"; schema?: unknown };
+ 
+   /** What a saved conversation brings back with its messages. */
+   interface ChatSettings {
+@@ -72,9 +74,10 @@
+   const history = createChatHistory<ChatSettings>({
+     namespace: "chat",
+     legacyKeys: ["playground-messages"],
+-    defaultLimit: 1,
+-    sanitize: (msgs) => msgs.filter((msg) => msg.role !== "tool" && !msg.tool_calls?.length),
++    defaultLimit: EXT_HISTORY_LIMIT,
++    sanitize: (msgs) => msgs,
+   });
++  bumpHistoryLimit(history, "chat"); // local extension
+ 
+   let messages = $state<PlainMessage[]>([]);
+   let userInput = $state("");
+@@ -84,7 +87,59 @@
+   let abortController = $state<AbortController | null>(null);
+   let messagesContainer: HTMLDivElement | undefined = $state();
+   let inputRef: HTMLTextAreaElement | null = $state(null);
+-  let showSettings = $state(false);
++  // Local extension: the Controls panel is a side column on wide screens and
++  // an overlay on narrow ones (closed by default there).
++  let isWide = $state(typeof window === "undefined" || window.innerWidth >= 1024);
++  let narrowControls = $state(false);
++  $effect(() => {
++    const mq = window.matchMedia("(min-width: 1024px)");
++    const update = () => (isWide = mq.matches);
++    mq.addEventListener("change", update);
++    return () => mq.removeEventListener("change", update);
++  });
++  let showControls = $derived(isWide ? $controlsOpen : narrowControls);
++  function toggleControls(open = !showControls) {
++    if (isWide) controlsOpen.set(open);
++    else narrowControls = open;
++  }
++
++  /** Tool calls the model made that still need results. */
++  let pendingCalls = $derived.by((): ToolCall[] => {
++    if (isStreaming) return [];
++    const last = messages[messages.length - 1];
++    return last?.role === "assistant" && last.tool_calls?.length ? last.tool_calls : [];
++  });
++
++  function sendToolResults(results: Record<string, string>) {
++    messages = [
++      ...messages,
++      ...pendingCalls.map((c) => ({ role: "tool" as const, tool_call_id: c.id, name: c.function.name, content: results[c.id] ?? "" })),
++    ];
++    void regenerateFromIndex(messages.length - 1);
++  }
++
++  /** Tool results paired with the assistant turn that called them, for ToolCallCard. */
++  function toolResultsFor(idx: number) {
++    const calls = messages[idx].tool_calls ?? [];
++    return calls.map((c) => {
++      const res = messages.slice(idx + 1).find((m) => m.role === "tool" && m.tool_call_id === c.id);
++      return { name: c.function.name, label: c.function.name, args: c.function.arguments, content: res ? String(res.content) : "", ok: res ? true : undefined, running: !res };
++    });
++  }
++
++  /** A JSON reply is shown as a highlighted code block. */
++  function displayContent(message: PlainMessage, streaming: boolean): PlainMessage["content"] {
++    if (!message.format || typeof message.content !== "string" || !message.content.trim()) return message.content;
++    let body = message.content.trim();
++    if (!streaming) {
++      try {
++        body = JSON.stringify(JSON.parse(body.replace(/^```(?:json)?\s*|\s*```$/g, "")), null, 2);
++      } catch {
++        /* show as is */
++      }
++    }
++    return "```json\n" + body + "\n```";
++  }
+   let attachedImages = $state<string[]>([]);
+   let fileInput = $state<HTMLInputElement | null>(null);
+   let imageError = $state<string | null>(null);
+@@ -114,42 +169,6 @@
+     wasStreaming = isStreaming;
+   });
+ 
+-  // The settings dialog follows the visual viewport (see TextEditDialog):
+-  // mobile browsers keep the layout viewport full size when the keyboard
+-  // opens, so without this the keys cover the bottom of the dialog. While
+-  // open, the dialog tracks the visible area and is anchored to its top.
+-  let visibleViewport = $state<{ top: number; height: number } | null>(null);
+-  $effect(() => {
+-    if (!showSettings) return;
+-    const vv = window.visualViewport;
+-    if (!vv) return;
+-    const update = () => {
+-      visibleViewport = { top: vv.offsetTop, height: vv.height };
+-    };
+-    update();
+-    vv.addEventListener("resize", update);
+-    vv.addEventListener("scroll", update);
+-    return () => {
+-      vv.removeEventListener("resize", update);
+-      vv.removeEventListener("scroll", update);
+-    };
+-  });
+-
+-  const settingsStyle = $derived(
+-    visibleViewport
+-      ? `top: ${visibleViewport.top + 16}px; max-height: ${visibleViewport.height - 32}px`
+-      : ""
+-  );
+-
+-  // The prompt is bound straight to the store, so "save" is the dialog
+-  // closing (Done, X, overlay, Escape). That is when surrounding whitespace
+-  // is trimmed, whichever way it closes.
+-  $effect(() => {
+-    if (showSettings) return;
+-    const trimmed = $systemPromptStore.trim();
+-    if (trimmed !== $systemPromptStore) systemPromptStore.set(trimmed);
+-  });
+-
+   function handleMessagesScroll() {
+     if (!messagesContainer) return;
+     const { scrollTop, scrollHeight, clientHeight } = messagesContainer;
+@@ -342,11 +361,20 @@
+   }
+ 
+   async function regenerateFromIndex(idx: number) {
++    // Local extension: format, tools, thinking and extra parameters.
++    const extras = $endpointStore === "v1/chat/completions" ? currentExtras($selectedModelStore) : null;
++    if (extras?.problem) {
++      historyNotice = extras.problem;
++      return;
++    }
++    historyNotice = null;
++    const toolAcc = new Map<number, Partial<ToolCall>>();
++
+     // Remove all messages after the edited user message
+     messages = messages.slice(0, idx + 1);
+ 
+     // Add empty assistant message for the new response
+-    messages = [...messages, { role: "assistant", content: "" }];
++    messages = [...messages, { role: "assistant", content: "", ...(extras?.format ? { format: extras.format, schema: extras.schema } : {}) }];
+ 
+     isStreaming = true;
+     isReasoning = false;
+@@ -372,6 +400,9 @@
+           top_k: $parameterEnabledStore.topK ? $topKStore : undefined,
+           min_p: $parameterEnabledStore.minP ? $minPStore : undefined,
+           max_tokens: $parameterEnabledStore.maxTokens ? $maxTokensStore : undefined,
++          tools: extras?.tools,
++          tool_choice: extras?.tool_choice,
++          extra: extras?.extra,
+         }
+       );
+ 
+@@ -381,6 +412,10 @@
+         if (chunk.done) break;
+         if (chunk.reasoning_content) appendDelta("reasoning", chunk.reasoning_content);
+         if (chunk.content) appendDelta("content", chunk.content);
++        if (chunk.tool_calls) {
++          accumulateToolCalls(toolAcc, chunk.tool_calls);
++          patchLast({ tool_calls: finalizeToolCalls(toolAcc) });
++        }
+         patchLast({ stats: currentStats(tracker, now, true) });
+       }
+     } catch (error) {
+@@ -441,7 +476,8 @@
+   }
+ </script>
+ 
+-<div class="flex flex-col h-full">
++<div class="relative flex h-full gap-3">
++<div class="flex h-full min-w-0 flex-1 flex-col">
+   <!-- Model selector and controls -->
+   <div class="mb-3 flex shrink-0 gap-2">
+     <HistoryMenu {history} disabled={isStreaming} onSelect={selectHistory} onCleared={conversation.detach} />
+@@ -452,13 +488,16 @@
+       match={{ inputModalities: ["text", "image"], outputModalities: ["text"] }}
+     />
+     <div class="flex shrink-0 gap-2">
+-      <Button variant="outline" size="icon" onclick={() => (showSettings = true)} title="Chat settings">
+-        <Settings />
+-      </Button>
+       <Button variant="outline" onclick={newChat} disabled={messages.length === 0 && !isStreaming} title="New chat">
+         <SquarePen />
+         <span class="hidden sm:inline">New Chat</span>
+       </Button>
++      {#if !showControls}
++        <Button variant="outline" onclick={() => toggleControls(true)} title="Show controls: system prompt, thinking, temperature, output format, tools">
++          <SlidersHorizontal />
++          <span class="hidden sm:inline">Controls</span>
++        </Button>
++      {/if}
+     </div>
+   </div>
+ 
+@@ -466,184 +505,6 @@
+     <p class="text-muted-foreground mb-2 shrink-0 px-1 text-xs">{historyNotice}</p>
+   {/if}
+ 
+-  <!-- Settings dialog -->
+-  <Dialog.Root bind:open={showSettings}>
+-    <Dialog.Content
+-      class="top-8 translate-y-0 max-w-xl max-h-[calc(100dvh-2rem)] overflow-y-auto"
+-      style={settingsStyle}
+-    >
+-      <Dialog.Header>
+-        <Dialog.Title>Chat Settings</Dialog.Title>
+-      </Dialog.Header>
+-
+-      <!-- Stacking every setting in one scroll left the system prompt textarea
+-         huge on a phone with no way to shrink the window, so the sections are
+-         tabs now and only one shows at a time. -->
+-      <Tabs value="prompt" class="flex flex-col gap-2">
+-        <TabsList variant="line" class="justify-start">
+-          <TabsTrigger value="prompt">Prompt</TabsTrigger>
+-          <TabsTrigger value="params">Parameters</TabsTrigger>
+-          <TabsTrigger value="history">History</TabsTrigger>
+-        </TabsList>
+-
+-        <TabsContent value="prompt">
+-          <Label class="sr-only" for="system-prompt">System Prompt</Label>
+-          <Textarea
+-            id="system-prompt"
+-            class="resize-y min-h-24 max-h-[50dvh]"
+-            placeholder="You are a helpful assistant..."
+-            rows={5}
+-            bind:value={$systemPromptStore}
+-            disabled={isStreaming}
+-          />
+-        </TabsContent>
+-
+-        <TabsContent value="params" class="space-y-4">
+-          <div>
+-            <Label class="mb-1" for="endpoint">Endpoint</Label>
+-            <Select.Root
+-              type="single"
+-              value={$endpointStore}
+-              onValueChange={(v) => v && endpointStore.set(v as Endpoint)}
+-            >
+-              <Select.Trigger class="w-full">/{$endpointStore}</Select.Trigger>
+-              <Select.Content>
+-                <Select.Item value="v1/chat/completions">/v1/chat/completions</Select.Item>
+-                <Select.Item value="v1/messages">/v1/messages</Select.Item>
+-                <Select.Item value="v1/responses">/v1/responses</Select.Item>
+-              </Select.Content>
+-            </Select.Root>
+-          </div>
+-          <div>
+-            <div class="mb-1 flex items-center justify-between gap-2">
+-              <Label for="temperature">
+-                Temperature: {$temperatureStore.toFixed(2)}
+-              </Label>
+-              <input
+-                type="checkbox"
+-                class="accent-primary"
+-                aria-label="Enable Temperature"
+-                bind:checked={$parameterEnabledStore.temperature}
+-                disabled={isStreaming}
+-              />
+-            </div>
+-            <input
+-              id="temperature"
+-              type="range"
+-              min="0"
+-              max="2"
+-              step="0.05"
+-              class="accent-primary w-full"
+-              bind:value={$temperatureStore}
+-              disabled={isStreaming || !$parameterEnabledStore.temperature}
+-            />
+-            <div class="text-muted-foreground mt-1 flex justify-between text-xs">
+-              <span>Precise (0)</span>
+-              <span>Creative (2)</span>
+-            </div>
+-          </div>
+-          <div>
+-            <div class="mb-1 flex items-center justify-between gap-2">
+-              <Label for="top-p">
+-                Top P (nucleus): {$topPStore.toFixed(2)}
+-              </Label>
+-              <input
+-                type="checkbox"
+-                class="accent-primary"
+-                aria-label="Enable Top P"
+-                bind:checked={$parameterEnabledStore.topP}
+-                disabled={isStreaming}
+-              />
+-            </div>
+-            <input
+-              id="top-p"
+-              type="range"
+-              min="0.01"
+-              max="1"
+-              step="0.01"
+-              class="accent-primary w-full"
+-              bind:value={$topPStore}
+-              disabled={isStreaming || !$parameterEnabledStore.topP}
+-            />
+-            <div class="text-muted-foreground mt-1 flex justify-between text-xs">
+-              <span>Narrow (0.01)</span>
+-              <span>Off (1)</span>
+-            </div>
+-          </div>
+-          <div>
+-            <div class="mb-1 flex items-center justify-between gap-2">
+-              <Label for="min-p">
+-                Min P: {$minPStore.toFixed(2)}
+-              </Label>
+-              <input
+-                type="checkbox"
+-                class="accent-primary"
+-                aria-label="Enable Min P"
+-                bind:checked={$parameterEnabledStore.minP}
+-                disabled={isStreaming}
+-              />
+-            </div>
+-            <input
+-              id="min-p"
+-              type="range"
+-              min="0"
+-              max="1"
+-              step="0.01"
+-              class="accent-primary w-full"
+-              bind:value={$minPStore}
+-              disabled={isStreaming || !$parameterEnabledStore.minP}
+-            />
+-            <p class="text-muted-foreground mt-1 text-xs">Off at 0. Only sent on /v1/chat/completions.</p>
+-          </div>
+-          <div>
+-            <div class="mb-1 flex items-center justify-between gap-2">
+-              <Label for="top-k">Top K</Label>
+-              <input
+-                type="checkbox"
+-                class="accent-primary"
+-                aria-label="Enable Top K"
+-                bind:checked={$parameterEnabledStore.topK}
+-                disabled={isStreaming}
+-              />
+-            </div>
+-            <Input
+-              id="top-k"
+-              type="number"
+-              min="0"
+-              max="10000"
+-              step="1"
+-              bind:value={$topKStore}
+-              disabled={isStreaming || !$parameterEnabledStore.topK}
+-            />
+-            <p class="text-muted-foreground mt-1 text-xs">0 disables it. Not sent on /v1/responses.</p>
+-          </div>
+-          <div>
+-            <div class="mb-1 flex items-center justify-between gap-2">
+-              <Label for="max-tokens">Max Tokens</Label>
+-              <input
+-                type="checkbox"
+-                class="accent-primary"
+-                aria-label="Enable Max Tokens"
+-                bind:checked={$parameterEnabledStore.maxTokens}
+-                disabled={isStreaming}
+-              />
+-            </div>
+-            <Input id="max-tokens" type="number" min="1" bind:value={$maxTokensStore} disabled={isStreaming || !$parameterEnabledStore.maxTokens} />
+-            <p class="text-muted-foreground mt-1 text-xs">Defaults to 4096 for /v1/messages when disabled.</p>
+-          </div>
+-        </TabsContent>
+-
+-        <TabsContent value="history">
+-          <HistorySettings {history} disabled={isStreaming} onCleared={conversation.detach} />
+-        </TabsContent>
+-      </Tabs>
+-
+-      <Dialog.Footer>
+-        <Button variant="outline" onclick={() => (showSettings = false)}>Done</Button>
+-      </Dialog.Footer>
+-    </Dialog.Content>
+-  </Dialog.Root>
+-
+   <!-- Empty state for no models configured -->
+   {#if !$hasListedModels}
+     <EmptyState message="No models configured. Add models to your configuration to start chatting." />
+@@ -663,9 +524,11 @@
+       {:else}
+         <div class="mx-auto w-full max-w-3xl py-2">
+         {#each messages as message, idx (idx)}
++          {#if message.role !== "tool"}
+           <ChatMessageComponent
+             role={message.role}
+-            content={message.content}
++            content={displayContent(message, isStreaming && idx === messages.length - 1)}
++            toolResults={message.tool_calls?.length ? toolResultsFor(idx) : []}
+             reasoning_content={message.reasoning_content}
+             reasoningTimeMs={message.reasoningTimeMs}
+             isStreaming={isStreaming && idx === messages.length - 1 && message.role === "assistant"}
+@@ -678,6 +541,10 @@
+               ? () => regenerateFromIndex(idx - 1)
+               : undefined}
+           />
++          {#if message.format && !(isStreaming && idx === messages.length - 1) && typeof message.content === "string" && message.content.trim()}
++            <JsonCheck content={message.content} schema={message.schema} />
++          {/if}
++          {/if}
+         {/each}
+         </div>
+       {/if}
+@@ -695,13 +562,16 @@
+         onchange={handleImageSelect}
+       />
+ 
++      {#if pendingCalls.length}
++        <ToolResultForm calls={pendingCalls} disabled={isStreaming} onsubmit={sendToolResults} />
++      {/if}
+       <ChatComposer
+         bind:ref={inputRef}
+         bind:value={userInput}
+-        placeholder="Type a message..."
++        placeholder={pendingCalls.length ? "Answer the tool call above first" : "Type a message..."}
+         onkeydown={handleKeyDown}
+         onpaste={handleImagePaste}
+-        disabled={isStreaming || conversation.loading || !$selectedModelStore}
++        disabled={isStreaming || conversation.loading || !$selectedModelStore || pendingCalls.length > 0}
+         streaming={isStreaming}
+         canSend={Boolean(userInput.trim()) || attachedImages.length > 0}
+         onsend={sendMessage}
+@@ -754,3 +624,29 @@
+   {/if}
+ </div>
+ 
++<!-- Local extension: Controls panel -->
++{#if showControls}
++  {#if !isWide}
++    <button type="button" class="fixed inset-0 z-40 bg-black/30" aria-label="Close controls" onclick={() => toggleControls(false)}></button>
++  {/if}
++  <aside class={isWide ? "bg-card h-full w-[340px] shrink-0 overflow-hidden rounded-lg border" : "bg-card fixed inset-y-0 right-0 z-50 w-[min(360px,92vw)] border-l shadow-xl"}>
++    <ChatControls
++      model={$selectedModelStore}
++      disabled={isStreaming}
++      systemPrompt={systemPromptStore}
++      endpoint={endpointStore}
++      enabled={parameterEnabledStore}
++      temperature={temperatureStore}
++      topP={topPStore}
++      topK={topKStore}
++      minP={minPStore}
++      maxTokens={maxTokensStore}
++      onclose={() => toggleControls(false)}
++    >
++      {#snippet historySettings()}
++        <HistorySettings {history} disabled={isStreaming} onCleared={conversation.detach} />
++      {/snippet}
++    </ChatControls>
++  </aside>
++{/if}
++</div>
+diff --git a/ui/src/components/playground/DocsInterface.svelte b/ui/src/components/playground/DocsInterface.svelte
+index ecbe724..3c70af3 100644
+--- a/ui/src/components/playground/DocsInterface.svelte
++++ b/ui/src/components/playground/DocsInterface.svelte
+@@ -19,6 +19,7 @@
+   import EmptyState from "../EmptyState.svelte";
+   import { RefreshCw, SquarePen, TriangleAlert, X } from "@lucide/svelte";
+   import HistoryMenu from "./HistoryMenu.svelte";
++  import { EXT_HISTORY_LIMIT, bumpHistoryLimit } from "../../lib/ext/upstream";
+   import { createChatHistory } from "../../stores/chatHistory";
+   import { useConversation } from "../../lib/hooks/conversation.svelte";
+   import { Button } from "$lib/components/ui/button/index.js";
+@@ -52,9 +53,10 @@
+   const history = createChatHistory<{ model: string }>({
+     namespace: "docs",
+     legacyKeys: ["playground-docs-messages"],
+-    defaultLimit: 1,
++    defaultLimit: EXT_HISTORY_LIMIT,
+     sanitize: sanitizeMessages,
+   });
++  bumpHistoryLimit(history, "docs"); // local extension
+ 
+   let messages = $state<ChatMessage[]>([]);
+   // Drawn once per empty chat rather than derived: a list that recomputed
+diff --git a/ui/src/components/playground/HistoryMenu.svelte b/ui/src/components/playground/HistoryMenu.svelte
+index 07b3dbb..9071117 100644
+--- a/ui/src/components/playground/HistoryMenu.svelte
++++ b/ui/src/components/playground/HistoryMenu.svelte
+@@ -50,9 +50,8 @@
+ <DropdownMenu.Root bind:open>
+   <DropdownMenu.Trigger>
+     {#snippet child({ props })}
+-      <Button {...props} variant="outline" class="shrink-0" {disabled} title="History">
++      <Button {...props} variant="outline" size="icon" class="shrink-0" {disabled} title="Chat history: resume a conversation" aria-label="Chat history">
+         <History />
+-        <span class="hidden sm:inline">History</span>
+       </Button>
+     {/snippet}
+   </DropdownMenu.Trigger>
+diff --git a/ui/src/components/playground/ModelSelector.svelte b/ui/src/components/playground/ModelSelector.svelte
+index 54e0fce..201a9e2 100644
+--- a/ui/src/components/playground/ModelSelector.svelte
++++ b/ui/src/components/playground/ModelSelector.svelte
+@@ -2,6 +2,8 @@
+   import { tick } from "svelte";
+   import { playgroundModels, profileModels, selectorModels } from "../../stores/api";
+   import {
++    MODEL_GROUP_LOCAL,
++    MODEL_GROUP_PEERS,
+     buildModelOptions,
+     filterModelOptions,
+     type ModelMatcher,
+@@ -25,12 +27,32 @@
+   let query = $state("");
+   let inputRef = $state<HTMLInputElement | null>(null);
+ 
+-  let options = $derived(buildModelOptions({
++  let allOptions = $derived(buildModelOptions({
+     models: $playgroundModels.filter((model) => model.playgroundType === "model" || model.playgroundType === "peer"),
+     profiles: $profileModels,
+     selectors: $selectorModels,
+     matcher: match,
+   }));
++  // local extension: a tab that says what it needs lists only the models that
++  // fit (not "matching first, then everything"), and alias rows are left out
++  // (aliases still work in requests and saved selections).
++  let hasMatcher = $derived(!!(match?.capabilities?.length || match?.inputModalities?.length || match?.outputModalities?.length));
++  let options = $derived(
++    allOptions.filter((o) => !o.aliasOf && (!hasMatcher || (o.group !== MODEL_GROUP_LOCAL && o.group !== MODEL_GROUP_PEERS)))
++  );
++  // Display name for the selected value, which may be an id or an alias.
++  let selectedName = $derived.by(() => {
++    const m = $playgroundModels.find((model) => model.id === value || model.aliases?.includes(value));
++    return m?.name && m.name !== m.id ? m.name : value;
++  });
++  // local extension: with nothing (or a model that doesn't fit this tab)
++  // selected, pick the first model that fits, so the tab is usable at once and
++  // what the box shows is what requests use.
++  $effect(() => {
++    if (!hasMatcher || options.length === 0) return;
++    const m = $playgroundModels.find((model) => model.id === value || model.aliases?.includes(value));
++    if (!value || !m || !options.some((o) => o.value === m.id)) value = options[0].value;
++  });
+   let visible = $derived(filterModelOptions(options, query));
+   let hasModels = $derived(options.length > 0);
+   // Aliases sit indented under their model, so they only need to name it when
+@@ -53,8 +75,8 @@
+ 
+   // Searching while open, showing the selection while closed. The selected
+   // model moves to the placeholder while searching so it stays visible.
+-  let text = $derived(open ? query : value);
+-  let hint = $derived(open && value ? value : placeholder);
++  let text = $derived(open ? query : selectedName);
++  let hint = $derived(open && value ? selectedName : placeholder);
+ 
+   // Bits UI keeps its own copy of the input text (it writes the label into it
+   // on selection, for instance), so put ours back after every render that
+@@ -149,11 +171,14 @@
+                   {#if nested}
+                     <span class="text-muted-foreground shrink-0" aria-hidden="true">↳</span>
+                   {/if}
+-                  <span class="truncate">{option.value}</span>
++                  {#if option.name}
++                    <span class="truncate">{option.name}</span>
++                    <span class="text-muted-foreground shrink-0 truncate pl-0.5 text-xs">{option.value}</span>
++                  {:else}
++                    <span class="truncate">{option.value}</span>
++                  {/if}
+                   {#if option.aliasOf && !nested}
+                     <span class="text-muted-foreground shrink-0 pl-0.5 text-xs">alias of {option.aliasOf}</span>
+-                  {:else if option.name}
+-                    <span class="text-muted-foreground shrink-0 truncate pl-0.5 text-xs">{option.name}</span>
+                   {/if}
+                 </span>
+               </Combobox.Item>
+@@ -163,4 +188,6 @@
+       </Combobox.Content>
+     </Combobox.Root>
+   </div>
++{:else if hasMatcher}
++  <div class="text-muted-foreground flex min-w-0 flex-1 basis-48 items-center px-1 text-sm">No models on this server fit this tab.</div>
+ {/if}
+diff --git a/ui/src/components/playground/RealtimeInterface.svelte b/ui/src/components/playground/RealtimeInterface.svelte
+index 1b07dc0..811e4b6 100644
+--- a/ui/src/components/playground/RealtimeInterface.svelte
++++ b/ui/src/components/playground/RealtimeInterface.svelte
+@@ -20,11 +20,14 @@
+   import ModelSelector from "./ModelSelector.svelte";
+   import EmptyState from "../EmptyState.svelte";
+   import { Button } from "$lib/components/ui/button/index.js";
+-  import * as Dialog from "$lib/components/ui/dialog/index.js";
+   import { Label } from "$lib/components/ui/label/index.js";
+   import { Textarea } from "$lib/components/ui/textarea/index.js";
+-  import { Download, LoaderCircle, Mic, MicOff, Phone, PhoneOff, Play, Send, Settings, Square, Trash2 } from "@lucide/svelte";
++  import { Download, LoaderCircle, Mic, MicOff, Phone, PhoneOff, Play, Send, Square, Trash2 } from "@lucide/svelte";
+   import { isSubmitEnter } from "../../lib/ime";
++  // Local extension: settings live in the shared Controls side panel.
++  import ControlsLayout from "./ext/ControlsLayout.svelte";
++  import ControlSection from "./ext/ControlSection.svelte";
++  import SliderRow from "./ext/SliderRow.svelte";
+ 
+   type Status = "idle" | "connecting" | "connected" | "error";
+   type MicMode = "ptt" | "vad";
+@@ -76,6 +79,9 @@
+   const vadMinSpeechStore = persistentStore<number>("playground-realtime-vad-min-speech-ms", VAD_DEFAULTS.minSpeechMs);
+   const vadPrerollStore = persistentStore<number>("playground-realtime-vad-preroll-ms", VAD_DEFAULTS.prerollMs);
+   const connectedStore = playgroundStores.realtimeConnected;
++  // Local extension: reply voice and length cap, sent in session.update.
++  const voiceStore = persistentStore<string>("ext-realtime-voice", "");
++  const maxReplyStore = persistentStore<number>("ext-realtime-max-tokens", 0);
+ 
+   // Always ask for text and audio together. Models like LFM Audio speak by
+   // interleaving text and audio tokens, the text steering what is said; asked
+@@ -99,7 +105,6 @@
+   let activeResponseId: string | null = null;
+   const silencedResponses = new Set<string>();
+   let transcriptEl = $state<HTMLDivElement | null>(null);
+-  let showSettings = $state(false);
+   // the turn whose recorded audio is being replayed
+   let replayingId = $state<string | null>(null);
+   let replayEl: HTMLAudioElement | null = null;
+@@ -242,6 +247,8 @@
+         outputRate = audio?.output?.format?.rate ?? 24000;
+         const session: Record<string, unknown> = { type: "realtime", output_modalities: OUTPUT_MODALITIES };
+         if ($systemPromptStore.trim()) session.instructions = $systemPromptStore.trim();
++        if ($voiceStore) session.voice = $voiceStore;
++        if ($maxReplyStore > 0) session.max_output_tokens = $maxReplyStore;
+         send({ type: "session.update", session });
+         status = "connected";
+         statusDetail = `in ${inputRate / 1000} kHz / out ${outputRate / 1000} kHz`;
+@@ -743,6 +750,8 @@
+   </Button>
+ {/snippet}
+ 
++<ControlsLayout key="realtime">
++{#snippet main(toggle)}
+ <div class="flex flex-col h-full gap-3" data-realtime-root>
+   <!-- Model and settings -->
+   <div class="shrink-0 flex flex-wrap gap-2">
+@@ -752,120 +761,9 @@
+       disabled={status !== "idle" && status !== "error"}
+       match={{ inputModalities: ["audio"], outputModalities: ["audio"] }}
+     />
+-    <Button variant="outline" size="icon" onclick={() => (showSettings = true)} title="Realtime settings">
+-      <Settings />
+-    </Button>
++    {@render toggle()}
+   </div>
+ 
+-  <!-- Settings dialog. The prompt is sent in session.update right after
+-       connecting, and the server refuses instruction changes once the
+-       conversation has started, so it is locked while connected. -->
+-  <Dialog.Root bind:open={showSettings}>
+-    <Dialog.Content class="top-8 translate-y-0 max-w-xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
+-      <Dialog.Header>
+-        <Dialog.Title>Realtime Settings</Dialog.Title>
+-      </Dialog.Header>
+-
+-      {#if status === "connecting" || isConnected}
+-        <p class="text-sm text-muted-foreground">Disconnect to change the prompt, it applies when a session starts.</p>
+-      {/if}
+-
+-      <div class="space-y-4">
+-        <div>
+-          <div class="mb-1 flex items-center justify-between">
+-            <Label for="realtime-system-prompt">System Prompt</Label>
+-            <Button
+-              variant="link"
+-              size="sm"
+-              class="h-auto p-0 text-xs"
+-              onclick={() => systemPromptStore.set(DEFAULT_SYSTEM_PROMPT)}
+-              disabled={status === "connecting" || isConnected || $systemPromptStore === DEFAULT_SYSTEM_PROMPT}
+-            >Reset to default</Button>
+-          </div>
+-          <Textarea
+-            id="realtime-system-prompt"
+-            class="resize-y min-h-24 max-h-[50dvh]"
+-            placeholder="No system prompt"
+-            rows={6}
+-            bind:value={$systemPromptStore}
+-            disabled={status === "connecting" || isConnected}
+-          />
+-        </div>
+-
+-        <div class="space-y-3 border-t pt-4">
+-          <div class="flex items-center justify-between">
+-            <div>
+-              <h4 class="text-sm font-medium">Hands-free voice detection</h4>
+-              <p class="text-muted-foreground text-xs">How the mic decides when you start and stop talking. Changes apply right away.</p>
+-            </div>
+-            <Button
+-              variant="link"
+-              size="sm"
+-              class="h-auto p-0 text-xs shrink-0"
+-              onclick={resetVadSettings}
+-              disabled={$vadThresholdStore === VAD_DEFAULTS.threshold &&
+-                $vadPauseStore === VAD_DEFAULTS.pauseMs &&
+-                $vadMinSpeechStore === VAD_DEFAULTS.minSpeechMs &&
+-                $vadPrerollStore === VAD_DEFAULTS.prerollMs}
+-            >Reset to defaults</Button>
+-          </div>
+-
+-          <div>
+-            <Label class="mb-1" for="realtime-vad-sensitivity">Sensitivity</Label>
+-            <input
+-              id="realtime-vad-sensitivity"
+-              type="range"
+-              min="0.005"
+-              max="0.1"
+-              step="0.005"
+-              class="accent-primary w-full"
+-              value={0.105 - $vadThresholdStore}
+-              oninput={(e) => vadThresholdStore.set(+(0.105 - Number((e.currentTarget as HTMLInputElement).value)).toFixed(3))}
+-            />
+-            <p class="text-muted-foreground text-xs">
+-              How loud the mic must be to count as speech. Raise it if quiet words get cut off, lower it if background
+-              noise starts a turn or keeps one from ending.
+-            </p>
+-            {#if micOn}
+-              <!-- Live level against the threshold, on the same scale as the
+-                   meter by the mic button. -->
+-              <div class="relative mt-2 h-2 rounded bg-muted overflow-hidden" title="Microphone level, the line is the threshold">
+-                <div class="h-full bg-green-500 transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
+-                <div class="absolute inset-y-0 w-0.5 bg-foreground" style="left: {Math.min(100, $vadThresholdStore * 800)}%"></div>
+-              </div>
+-            {/if}
+-          </div>
+-
+-          <div>
+-            <Label class="mb-1" for="realtime-vad-pause">Pause before sending: {($vadPauseStore / 1000).toFixed(1)}s</Label>
+-            <input id="realtime-vad-pause" type="range" min="300" max="3000" step="100" class="accent-primary w-full" bind:value={$vadPauseStore} />
+-            <p class="text-muted-foreground text-xs">
+-              How long you must be quiet before your turn is sent. Longer lets you pause mid-sentence, shorter gets
+-              faster replies.
+-            </p>
+-          </div>
+-
+-          <div>
+-            <Label class="mb-1" for="realtime-vad-min">Minimum speech: {$vadMinSpeechStore}ms</Label>
+-            <input id="realtime-vad-min" type="range" min="50" max="1000" step="50" class="accent-primary w-full" bind:value={$vadMinSpeechStore} />
+-            <p class="text-muted-foreground text-xs">Sounds shorter than this, like a cough or a click, are ignored.</p>
+-          </div>
+-
+-          <div>
+-            <Label class="mb-1" for="realtime-vad-preroll">Lead-in: {$vadPrerollStore}ms</Label>
+-            <input id="realtime-vad-preroll" type="range" min="0" max="1000" step="50" class="accent-primary w-full" bind:value={$vadPrerollStore} />
+-            <p class="text-muted-foreground text-xs">
+-              Audio kept from just before speech is detected, so your first word is not clipped.
+-            </p>
+-          </div>
+-        </div>
+-      </div>
+-
+-      <Dialog.Footer>
+-        <Button variant="outline" onclick={() => (showSettings = false)}>Done</Button>
+-      </Dialog.Footer>
+-    </Dialog.Content>
+-  </Dialog.Root>
+ 
+   {#if !$hasListedModels}
+     <EmptyState message="No models configured. Add a model whose server supports /v1/realtime." />
+@@ -1085,3 +983,116 @@
+     </div>
+   {/if}
+ </div>
++{/snippet}
++
++{#snippet panel()}
++  <ControlSection title="Voice">
++    <select class="border-input bg-background h-8 w-full rounded-md border px-2 text-sm" bind:value={$voiceStore} disabled={status === "connecting" || isConnected}>
++      <option value="">Model default</option>
++      <option value="female">Female</option>
++      <option value="male">Male</option>
++    </select>
++    <SliderRow label="Max reply length" value={$maxReplyStore || 512} min={64} max={2048} step={64} format={(v) => `${v} tokens`}
++      onchange={(v) => maxReplyStore.set(v)} enabled={$maxReplyStore > 0} onenabled={(v) => maxReplyStore.set(v ? 512 : 0)} offText="no cap"
++      disabled={status === "connecting" || isConnected} hint="Caps how long each spoken reply can run. Applies when a session starts." />
++  </ControlSection>
++  <ControlSection title="Prompt & voice detection">
++    <div class="space-y-4 text-sm">
++    {#if status === "connecting" || isConnected}
++        <p class="text-sm text-muted-foreground">Disconnect to change the prompt, it applies when a session starts.</p>
++      {/if}
++
++      <div class="space-y-4">
++        <div>
++          <div class="mb-1 flex items-center justify-between">
++            <Label for="realtime-system-prompt">System Prompt</Label>
++            <Button
++              variant="link"
++              size="sm"
++              class="h-auto p-0 text-xs"
++              onclick={() => systemPromptStore.set(DEFAULT_SYSTEM_PROMPT)}
++              disabled={status === "connecting" || isConnected || $systemPromptStore === DEFAULT_SYSTEM_PROMPT}
++            >Reset to default</Button>
++          </div>
++          <Textarea
++            id="realtime-system-prompt"
++            class="resize-y min-h-24 max-h-[50dvh]"
++            placeholder="No system prompt"
++            rows={6}
++            bind:value={$systemPromptStore}
++            disabled={status === "connecting" || isConnected}
++          />
++        </div>
++
++        <div class="space-y-3 border-t pt-4">
++          <div class="flex items-center justify-between">
++            <div>
++              <h4 class="text-sm font-medium">Hands-free voice detection</h4>
++              <p class="text-muted-foreground text-xs">How the mic decides when you start and stop talking. Changes apply right away.</p>
++            </div>
++            <Button
++              variant="link"
++              size="sm"
++              class="h-auto p-0 text-xs shrink-0"
++              onclick={resetVadSettings}
++              disabled={$vadThresholdStore === VAD_DEFAULTS.threshold &&
++                $vadPauseStore === VAD_DEFAULTS.pauseMs &&
++                $vadMinSpeechStore === VAD_DEFAULTS.minSpeechMs &&
++                $vadPrerollStore === VAD_DEFAULTS.prerollMs}
++            >Reset to defaults</Button>
++          </div>
++
++          <div>
++            <Label class="mb-1" for="realtime-vad-sensitivity">Sensitivity</Label>
++            <input
++              id="realtime-vad-sensitivity"
++              type="range"
++              min="0.005"
++              max="0.1"
++              step="0.005"
++              class="accent-primary w-full"
++              value={0.105 - $vadThresholdStore}
++              oninput={(e) => vadThresholdStore.set(+(0.105 - Number((e.currentTarget as HTMLInputElement).value)).toFixed(3))}
++            />
++            <p class="text-muted-foreground text-xs">
++              How loud the mic must be to count as speech. Raise it if quiet words get cut off, lower it if background
++              noise starts a turn or keeps one from ending.
++            </p>
++            {#if micOn}
++              <!-- Live level against the threshold, on the same scale as the
++                   meter by the mic button. -->
++              <div class="relative mt-2 h-2 rounded bg-muted overflow-hidden" title="Microphone level, the line is the threshold">
++                <div class="h-full bg-green-500 transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
++                <div class="absolute inset-y-0 w-0.5 bg-foreground" style="left: {Math.min(100, $vadThresholdStore * 800)}%"></div>
++              </div>
++            {/if}
++          </div>
++
++          <div>
++            <Label class="mb-1" for="realtime-vad-pause">Pause before sending: {($vadPauseStore / 1000).toFixed(1)}s</Label>
++            <input id="realtime-vad-pause" type="range" min="300" max="3000" step="100" class="accent-primary w-full" bind:value={$vadPauseStore} />
++            <p class="text-muted-foreground text-xs">
++              How long you must be quiet before your turn is sent. Longer lets you pause mid-sentence, shorter gets
++              faster replies.
++            </p>
++          </div>
++
++          <div>
++            <Label class="mb-1" for="realtime-vad-min">Minimum speech: {$vadMinSpeechStore}ms</Label>
++            <input id="realtime-vad-min" type="range" min="50" max="1000" step="50" class="accent-primary w-full" bind:value={$vadMinSpeechStore} />
++            <p class="text-muted-foreground text-xs">Sounds shorter than this, like a cough or a click, are ignored.</p>
++          </div>
++
++          <div>
++            <Label class="mb-1" for="realtime-vad-preroll">Lead-in: {$vadPrerollStore}ms</Label>
++            <input id="realtime-vad-preroll" type="range" min="0" max="1000" step="50" class="accent-primary w-full" bind:value={$vadPrerollStore} />
++            <p class="text-muted-foreground text-xs">
++              Audio kept from just before speech is detected, so your first word is not clipped.
++            </p>
++          </div>
++        </div>
++      </div>
++    </div>
++  </ControlSection>
++{/snippet}
++</ControlsLayout>
+diff --git a/ui/src/components/playground/SpeechInterface.svelte b/ui/src/components/playground/SpeechInterface.svelte
+index cef6969..d84f2d9 100644
+--- a/ui/src/components/playground/SpeechInterface.svelte
++++ b/ui/src/components/playground/SpeechInterface.svelte
+@@ -13,6 +13,8 @@
+   import { RefreshCw, Download } from "@lucide/svelte";
+   import { playgroundSessionHeaders } from "../../lib/playgroundSession";
+   import { isSubmitEnter } from "../../lib/ime";
++  import { upstreamModelName } from "../../lib/ext/upstream";
++  import { get } from "svelte/store";
+ 
+   const iface = createPlaygroundInterface("playground-speech-model", playgroundStores.speechGenerating);
+   const selectedModelStore = iface.selectedModel;
+@@ -91,6 +93,16 @@
+       if (model && cache[model]) {
+         availableVoices = cache[model];
+       }
++      return;
++    }
++    // local extension: switching model loads that model's voices (cached per model)
++    if (!model) return;
++    const cached = getVoicesCache()[model];
++    if (cached && cached.length) {
++      availableVoices = cached;
++      if (!cached.includes(get(selectedVoiceStore))) selectedVoiceStore.set(cached[0]);
++    } else {
++      void refreshVoices();
+     }
+   });
+ 
+@@ -101,7 +113,10 @@
+     isLoadingVoices = true;
+ 
+     try {
+-      const response = await fetch(apiUrl(`/v1/audio/voices?model=${encodeURIComponent(model)}`), {
++      // local extension: ask with the backend's own model name; llama-swap does not
++      // rewrite the query string, so our ids/aliases come back "not found".
++      const backendName = await upstreamModelName(model).catch(() => model);
++      const response = await fetch(apiUrl(`/v1/audio/voices?model=${encodeURIComponent(backendName)}`), {
+         cache: "no-store",
+         headers: playgroundSessionHeaders,
+       });
+@@ -116,15 +131,16 @@
+       }
+       const data = await response.json();
+       const voices = getVoiceIds(data);
+-      const newVoices = voices.length > 0 ? voices : defaultVoices;
++      // A model that names no voices (e.g. a voice-cloning model) takes any value.
++      const newVoices = voices.length > 0 ? voices : ["default"];
+ 
+       availableVoices = newVoices;
+       const cache = getVoicesCache();
+       cache[model] = newVoices;
+       saveVoicesCache(cache);
+ 
+-      // Reset to first available voice
+-      selectedVoiceStore.set(newVoices[0]);
++      // Keep the chosen voice if this model has it, otherwise use its first voice
++      if (!newVoices.includes($selectedVoiceStore)) selectedVoiceStore.set(newVoices[0]);
+     } catch {
+       // Fall back to default voices on error
+       availableVoices = defaultVoices;
+diff --git a/ui/src/lib/chatApi.ts b/ui/src/lib/chatApi.ts
+index 830f21d..00aec71 100644
+--- a/ui/src/lib/chatApi.ts
++++ b/ui/src/lib/chatApi.ts
+@@ -75,6 +75,8 @@ export interface ChatOptions {
+    * last one. Defaults to on; see perTokenTimingsWanted.
+    */
+   timingsPerToken?: boolean;
++  /** Local extension: extra /v1/chat/completions fields (response_format, chat_template_kwargs, seed...). */
++  extra?: Record<string, unknown>;
+ }
+ 
+ function parseDataUrl(url: string): { media_type: string; data: string } {
+@@ -156,6 +158,7 @@ function buildChatCompletionsBody(model: string, messages: ChatMessage[], option
+           tool_choice: options.tool_choice ?? "auto",
+         }
+       : {}),
++    ...(options?.extra ?? {}),
+   };
+ }
+ 
+diff --git a/ui/src/routes/Playground.svelte b/ui/src/routes/Playground.svelte
+index a72844b..85f6c7d 100644
+--- a/ui/src/routes/Playground.svelte
++++ b/ui/src/routes/Playground.svelte
+@@ -1,12 +1,12 @@
+ <script lang="ts">
+   import type { Component } from "svelte";
+   import ChatInterface from "../components/playground/ChatInterface.svelte";
+-  import ImageInterface from "../components/playground/ImageInterface.svelte";
+-  import AudioInterface from "../components/playground/AudioInterface.svelte";
+-  import SpeechInterface from "../components/playground/SpeechInterface.svelte";
+   import RealtimeInterface from "../components/playground/RealtimeInterface.svelte";
+-  import RerankInterface from "../components/playground/RerankInterface.svelte";
+-  import ConcurrencyInterface from "../components/playground/ConcurrencyInterface.svelte";
++  import VideoInterface from "../components/playground/ext/VideoInterface.svelte";
++  import DecideInterface from "../components/playground/ext/DecideInterface.svelte";
++  import ImagesInterface from "../components/playground/ext/ImagesInterface.svelte";
++  import SpeechExtInterface from "../components/playground/ext/SpeechExtInterface.svelte";
++  import TranscribeInterface from "../components/playground/ext/TranscribeInterface.svelte";
+   import * as Card from "$lib/components/ui/card/index.js";
+   import { Tabs, TabsList, TabsTrigger } from "$lib/components/ui/tabs/index.js";
+   import { refreshPlaygroundModels } from "$lib/hooks/playground-models.svelte";
+@@ -14,12 +14,12 @@
+ 
+   const tabComponents: Record<PlaygroundTab, Component> = {
+     chat: ChatInterface,
+-    images: ImageInterface,
+-    speech: SpeechInterface,
+-    audio: AudioInterface,
++    video: VideoInterface,
++    decide: DecideInterface,
++    images: ImagesInterface,
++    speech: SpeechExtInterface,
++    audio: TranscribeInterface,
+     realtime: RealtimeInterface,
+-    rerank: RerankInterface,
+-    concurrency: ConcurrencyInterface,
+   };
+ 
+   refreshPlaygroundModels();
+diff --git a/ui/src/stores/playground.test.ts b/ui/src/stores/playground.test.ts
+index c8661b7..7eab874 100644
+--- a/ui/src/stores/playground.test.ts
++++ b/ui/src/stores/playground.test.ts
+@@ -20,9 +20,9 @@ describe("selectedPlaygroundTab", () => {
+   });
+ 
+   it("leaves a tab that still exists alone", () => {
+-    selectedPlaygroundTab.set("rerank");
++    selectedPlaygroundTab.set("images");
+     resetUnknownPlaygroundTab();
+-    expect(get(selectedPlaygroundTab)).toBe("rerank");
++    expect(get(selectedPlaygroundTab)).toBe("images");
+   });
+ 
+   it("no longer offers Help as a tab", () => {
+diff --git a/ui/src/stores/playground.ts b/ui/src/stores/playground.ts
+index 7cfc64a..6793c7b 100644
+--- a/ui/src/stores/playground.ts
++++ b/ui/src/stores/playground.ts
+@@ -1,16 +1,16 @@
+ import { get } from "svelte/store";
+ import { persistentStore } from "./persistent";
+ 
+-export type PlaygroundTab = "chat" | "images" | "speech" | "audio" | "realtime" | "rerank" | "concurrency";
++export type PlaygroundTab = "chat" | "images" | "video" | "speech" | "audio" | "realtime" | "decide";
+ 
+ export const playgroundTabs: { id: PlaygroundTab; label: string }[] = [
+   { id: "chat", label: "Chat" },
+   { id: "images", label: "Images" },
++  { id: "video", label: "Video" },
+   { id: "speech", label: "Speech" },
+   { id: "audio", label: "Transcription" },
+   { id: "realtime", label: "Realtime" },
+-  { id: "rerank", label: "Rerank" },
+-  { id: "concurrency", label: "Load Test" },
++  { id: "decide", label: "Decide" },
+ ];
+ 
+ export const selectedPlaygroundTab = persistentStore<PlaygroundTab>("playground-selected-tab", "chat");

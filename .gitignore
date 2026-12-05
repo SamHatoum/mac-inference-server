@@ -6,3 +6,4 @@ laptop/e2e/*.json
 .DS_Store
 *.pyc
 __pycache__/
+laptop/local.env

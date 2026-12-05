@@ -40,6 +40,8 @@ Dates are 2026, Pacific time. Each entry says what changed on the reference serv
 - oMLX 0.8.5.dev1 → 0.8.5 from the signed GitHub DMG; all 19 oMLX models passed regression, several faster.
 - Added Qwen4 35B-A3B (trust_remote_code after review; ANE unavailable). 73 tok/s.
 - UI: removed Rerank and Load Test; added the Connect page (TypeScript and curl, key placeholder).
-- UI: Structured folded into Chat as an always-visible Controls side panel (thinking, sampling, schema builder, tools, history); history icon on chat screens; the Controls-panel pattern extended to other tabs (in progress).
+- UI: Structured folded into Chat as an always-visible Controls side panel (thinking, sampling, schema builder, tools, history); history icon on chat screens.
+- UI: the Controls-panel pattern on every tab. New Images, Speech and Transcription tabs (replacing upstream's), Video rebuilt on mlx-serve's full LTX option set, Realtime and Decide settings moved into the panel. Saved history for images, videos, speech and transcripts.
+- Per-model image capabilities (`MEDIA` → llama-swap `metadata.controls`).
 - Per-model thinking profiles (`THINK` → llama-swap `metadata.thinking`).
 - This repository created to reproduce the whole setup.
