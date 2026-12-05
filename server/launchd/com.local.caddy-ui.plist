@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Caddy on 127.0.0.1:8080: serves the extended web UI at /ui/ and proxies the rest to llama-swap with the
+     API key injected, but only for the owner's Tailscale login. Tailscale serve publishes it on https:443. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.local.caddy-ui</string>
+  <key>UserName</key><string>__USER__</string>
+  <key>GroupName</key><string>staff</string>
+  <key>ProgramArguments</key><array>
+    <string>/opt/homebrew/bin/caddy</string><string>run</string>
+    <string>--config</string><string>__HOME__/inference/Caddyfile</string><string>--adapter</string><string>caddyfile</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>HOME</key><string>__HOME__/inference/caddy-home</string>
+    <key>XDG_DATA_HOME</key><string>__HOME__/inference/caddy-home</string>
+  </dict>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>__HOME__/inference/logs/caddy.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/inference/logs/caddy.log</string>
+</dict></plist>

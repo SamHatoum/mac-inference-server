@@ -1,0 +1,11 @@
+# Append to ~/.ssh/config on the laptop. Key-only login; copy your key once with: ssh-copy-id llm-lan
+# Over Tailscale (normal use):
+Host llm
+  HostName <server-host>.<tailnet>.ts.net
+  User <server-user>
+
+# Over the wired LAN: independent of Tailscale, so it still works if Tailscale breaks.
+# Give the server's Ethernet adapter a DHCP reservation on your router so this address never changes.
+Host llm-lan
+  HostName <server-lan-ip>
+  User <server-user>

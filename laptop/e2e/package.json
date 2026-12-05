@@ -1,0 +1,19 @@
+{
+  "name": "mac-inference-e2e",
+  "version": "1.0.0",
+  "description": "Headless-Chrome checks of the extended llama-swap web UI (run on the laptop). Set UI_BASE=https://<server-host>.<tailnet>.ts.net/ui/",
+  "scripts": {
+    "chat": "node chatctl.mjs",
+    "dropdowns": "node dropdowns.mjs",
+    "connect": "node connect.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "openai": "^4.77.0",
+    "playwright-core": "^1.49.1"
+  },
+  "private": true
+}

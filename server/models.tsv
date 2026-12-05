@@ -1,0 +1,34 @@
+# Model manifest: every weight file set on the server, pinned to the Hugging Face revision that was tested.
+# Columns (tab-separated): llama-swap id | HF repo | revision | destination (~ = server home) | approx GB | notes
+# Download with: python3 install/fetch_models.py models.tsv [id ...]   (skips rows whose destination already exists)
+# Rows with repo "-" are produced another way (see notes) and are skipped by fetch_models.py.
+chat-qwen3.8-flash	Jundot/Qwen3.8-Flash-Next-oQ4e-fp16-mtp	5c98b552384e9382ead2a3b9eaa93222a5b1ba31	~/.omlx/models/Jundot/Qwen3.8-Flash-Next-oQ4e-fp16-mtp	101	flagship; fits in 96 GB only with wired limit 93388
+chat-qwen3.8-27b	Jundot/Qwen3.8-27B-oQ8e-fp16-mtp	67660254e7722323002acd0e54fa1cf277c80c37	~/.omlx/models/Jundot/Qwen3.8-27B-oQ8e-fp16-mtp	28	ANE prefill on
+chat-qwen4-35b	mlx-community/Qwen4-35B-A3B-oQ8e-mtp	29cb24835d3c523ee1a1ebc70e29a33d450f61c0	~/.omlx/models/mlx-community/Qwen4-35B-A3B-oQ8e-mtp	57	needs oMLX >= 0.8.5 and trust_remote_code (code reviewed); ANE unavailable
+chat-qwen3.6-35b	Jundot/Qwen3.6-35B-A3B-oQ8e-mtp	d292b8673ef4c41fff6edb3f49f36002f434ff8b	~/.omlx/models/Jundot/Qwen3.6-35B-A3B-oQ8e-mtp	35	ANE prefill on; fastest chat
+chat-gemma4-26b	Jundot/gemma-4-26B-A4B-it-oQ8e-mtp	1e12de218c1c31c8708072ada7176bcbeb0aa406	~/.omlx/models/Jundot/gemma-4-26B-A4B-it-oQ8e-mtp	26	
+chat-inkling2-mini	mlx-community/Inkling-2-Mini-oQ4e-mtp	3eea042751cd296b7266628a8342c1749242e1fe	~/.omlx/models/mlx-community/Inkling-2-Mini-oQ4e-mtp	17	
+chat-kimi-linear-48b	mlx-community/Kimi-Linear-48B-A3B-Instruct-4bit	919175d75427f1c10cfc17e7254b53295edddf72	~/.omlx/models/mlx-community/Kimi-Linear-48B-A3B-Instruct-4bit	25	
+chat-gpt-oss-120b	mlx-community/gpt-oss-120b-MXFP4-Q8	81e5ac3ad0af6efb1298a8e8c7a10ed2990c137b	~/.omlx/models/mlx-community/gpt-oss-120b-MXFP4-Q8	59	first load from disk ~80 s
+chat-kolibri1-78b	velaia/Kolibri-1-MLX-4bit	3f5adf3fc8149f57738cc5a99f02ae26b601e7b0	~/.omlx/models/velaia/Kolibri-1-MLX-4bit	41	served by mlx-serve (oMLX cannot load kolibri1)
+chat-qwen3-omni-30b	mlx-community/Qwen3-Omni-30B-A3B-Instruct-4bit	93b3cbddd65ed4babff8f22fba491cdba7a21778	~/.omlx/models/mlx-community/Qwen3-Omni-30B-A3B-Instruct-4bit	20	chat only (refuses STT/TTS endpoints)
+chat-qwen3.5-122b	mlx-community/Qwen3.5-122B-A10B-oQ4-mtp	c1a3fcdec50cb1abb913106b8bb3c8e9e339a63d	~/.omlx/models/mlx-community/Qwen3.5-122B-A10B-oQ4-mtp	67	ANE prefill on; send enable_thinking=false for short answers
+code-laguna-s	mlx-community/Laguna-S-2.1-oQ4e	d785a9349850807a34ac0ac1c22c66b718e77881	~/.omlx/models/mlx-community/Laguna-S-2.1-oQ4e	59	
+code-flint-40b	mlx-community/flint-oQ4e	2310ad4eed16b3622e9a42e3bcdb3b1f09fc04e9	~/.omlx/models/mlx-community/flint-oQ4e	21	
+vision-minicpm-v4.7	mlx-community/MiniCPM-V-4.7-35B-A3B-4bit	0e3b706c1599ad95294122c67c77ce662de18794	~/.omlx/models/mlx-community/MiniCPM-V-4.7-35B-A3B-4bit	21	best OCR here
+stt-nemotron	nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-NVFP4	66c6adc4020179567074d0399cda2a4eeb2bb347	~/.omlx/models/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-NVFP4	20	
+stt-qwen3-asr	mlx-community/Qwen3-ASR-1.7B-8bit	a8379a2e2f9e313c9292cdf1af4055ab56d50d55	~/.omlx/models/mlx-community/Qwen3-ASR-1.7B-8bit	2	speech group
+tts-kokoro	mlx-community/Kokoro-82M-bf16	a71e4d38b236d968966a2002c4c895dbd12b1c3c	~/.omlx/models/mlx-community/Kokoro-82M-bf16	0.3	speech group; voices like af_heart (rejects "default")
+tts-ming	mlx-community/Ming-3.0-tts-0.5B-bf16	283b3c342c6fb69a7a87832c97f9799567efe05d	~/.omlx/models/mlx-community/Ming-3.0-tts-0.5B-bf16	2	speech group
+tts-qwen3-clone	mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit	e7dd0585652209fa0d7783659aad4e8a324de11c	~/.omlx/models/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit	2	speech group
+voice-lfm3-omni	LiquidAI/LFM3-Omni-2B-MLX-8bit	5901d16cbc5f1774243db907cd407f825591f743	~/.omlx/models/LiquidAI/LFM3-Omni-2B-MLX-8bit	2	speech group; one realtime session at a time
+embed-gemma2	Jundot/embeddinggemma-2-oQ8e	6ebe901adee45b7244b91943f59228c7912bb1e6	~/.omlx/models/Jundot/embeddinggemma-2-oQ8e	1	speech group; 768 dims
+image-qwen-turbo	ddalcu/Qwen-Image-2.1-Turbo-MLX-Serve-8bit	214ca346520a59597b89bd77408afa49d526bde5	~/media-models/Qwen-Image-2.1-Turbo-MLX-Serve-8bit	16	mlx-serve
+image-minimax-h3	ddalcu/MiniMax-H3-Image-MLX-Serve-4bit	92d4839aa8aff8763ac39ab90eba86c6f1c0ec99	~/media-models/MiniMax-H3-Image-MLX-Serve-4bit	34	mlx-serve; custom licence
+edit-mage-flow	ddalcu/Mage-Flow-Edit-Turbo-MLX-Serve-8bit	112f6834c083ab96e702cedf69333a6c1eca46e6	~/media-models/Mage-Flow-Edit-Turbo-MLX-Serve-8bit	9	mlx-serve; /v1/images/edits
+video-ltx2.5	ddalcu/LTX-2.5-MLX-Serve-4bit	e8f8c97cd6e4ff9c997e0d382c027ad9b61776bb	~/media-models/LTX-2.5-MLX-Serve-4bit	36	mlx-serve; licence free only under $10M revenue
+image-z-turbo	-	-	~/media-models-mflux/z-image-turbo-8bit	10	made by install/50-media.sh: mflux-save --model z-image-turbo --quantize 8 (pulls Tongyi-MAI/Z-Image-Turbo)
+decide-jev-0.8b	-	-	~/decision-models/hf	9	made by install/60-decision.sh: HF_HOME=~/decision-models/hf jev-style download (0.8b-v3 mlx, 2b-v4 torch)
+decide-jev-2b	-	-	~/decision-models/hf	-	same HF_HOME as above
+decide-w1-jev	WhaletechAI/W1-JEV	6b011cf3b63f18c1d82466639c36c68ad2a62cb1	~/decision-models/W1-JEV	13	CUDA server patched to MPS by install/60-decision.sh
+decide-jev-27b-vl	Atlas3D/JEV-27B-VL-GGUF	dbad4de75fea83f1985470644f3e1bc15710cef6	~/decision-models/JEV-27B-VL-GGUF	30	files: JEV-27B-VL-Q8_0.gguf mmproj-BF16.gguf llama.cpp-jev.patch README.md LICENSE

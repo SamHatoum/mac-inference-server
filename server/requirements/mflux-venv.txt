@@ -1,0 +1,2 @@
+# mflux venv (Python 3.12) for Z-Image Turbo
+mflux==0.24.0

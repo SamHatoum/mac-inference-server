@@ -1,0 +1,10 @@
+import { chromium } from "playwright-core";
+const b = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+const page = await (await b.newContext({ viewport: { width: 420, height: 900 } })).newPage();
+await page.goto((process.env.UI_BASE ?? "https://<server-host>.<tailnet>.ts.net/ui/") + "#/playground");
+await page.waitForTimeout(1200);
+const btn = page.getByRole("button", { name: /show controls/i });
+console.log("button visible:", await btn.isVisible());
+await btn.click(); await page.waitForTimeout(400);
+await page.screenshot({ path: new URL(".", import.meta.url).pathname + "narrow-open.png" });
+await b.close();

@@ -1,0 +1,37 @@
+# Web UI via Tailscale identity: https://__TS_HOSTNAME__.__TAILNET__/ui/
+# tailscale serve (443) -> this proxy (127.0.0.1:8080) -> llama-swap (adds the API key).
+# Only requests whose Tailscale-User-Login header (set by tailscale serve) is the owner get through.
+{
+	admin off
+	auto_https off
+}
+http://:8080 {
+	bind 127.0.0.1
+	@owner header Tailscale-User-Login __OWNER_LOGIN__
+	handle @owner {
+		# Extended playground UI, built on the laptop from llama-swap-ui/ and rsynced to ~/inference/ui-ext.
+		# Everything else goes to llama-swap.
+		@ui path /ui /ui/*
+		handle @ui {
+			redir /ui /ui/ 308
+			uri strip_prefix /ui
+			root * __HOME__/inference/ui-ext
+			try_files {path} /index.html
+			file_server {
+				precompressed br gzip
+			}
+		}
+		handle {
+			reverse_proxy 127.0.0.1:8000 {
+				header_up Authorization "Bearer __API_KEY__"
+				flush_interval -1
+				transport http {
+					read_timeout 30m
+				}
+			}
+		}
+	}
+	handle {
+		respond "Forbidden: only __OWNER_LOGIN__ via Tailscale" 403
+	}
+}

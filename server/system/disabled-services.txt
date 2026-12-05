@@ -1,0 +1,22 @@
+# launchd services disabled on the reference server (all verified harmless after a 2-minute leak/CPU watch).
+# Format: system/<label> or gui/<label> (gui = the server user's GUI domain).
+# NEVER add com.apple.bluetoothd (coreaudiod leak) and do not disable com.apple.audio.coreaudiod.
+# Find My / iCloud location
+system/com.apple.icloud.searchpartyd
+system/com.apple.icloud.findmydeviced
+system/com.apple.findmy.findmybeaconingd
+system/com.apple.findmymacd
+system/com.apple.findmymacmessenger
+gui/com.apple.icloud.searchpartyuseragent
+gui/com.apple.findmy.findmylocateagent
+gui/com.apple.findmymacmessenger
+gui/com.apple.icloud.findmydeviced.findmydevice-user-agent
+# location
+system/com.apple.locationd
+gui/com.apple.routined
+# Wi-Fi extras (radio is off; AirDrop Wi-Fi, menu agent)
+system/com.apple.wifip2pd
+gui/com.apple.wifi.WiFiAgent
+# push notifications, background asset downloads
+system/com.apple.apsd
+system/com.apple.mobileassetd

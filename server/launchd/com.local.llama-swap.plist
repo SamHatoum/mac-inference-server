@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- System LaunchDaemon (runs at boot with nobody logged in) that runs llama-swap as __USER__.
+     Listens on loopback only; Tailscale serve publishes :8000 to the tailnet. Installed by server/install/80-daemons.sh -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.local.llama-swap</string>
+  <key>UserName</key><string>__USER__</string>
+  <key>GroupName</key><string>staff</string>
+  <key>ProgramArguments</key><array>
+    <string>/opt/homebrew/bin/llama-swap</string>
+    <string>-config</string><string>__HOME__/inference/config.yaml</string>
+    <string>-listen</string><string>127.0.0.1:8000</string>
+  </array>
+  <key>WorkingDirectory</key><string>__HOME__/inference</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>HOME</key><string>__HOME__</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+  <key>StandardOutPath</key><string>__HOME__/inference/logs/llama-swap.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/inference/logs/llama-swap.log</string>
+</dict></plist>

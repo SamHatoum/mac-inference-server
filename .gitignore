@@ -1,0 +1,8 @@
+server/config.env
+node_modules/
+laptop/e2e/*.png
+laptop/e2e/*.json
+!laptop/e2e/package.json
+.DS_Store
+*.pyc
+__pycache__/
