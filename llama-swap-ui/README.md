@@ -1,6 +1,6 @@
 # llama-swap playground extensions
 
-Extends llama-swap's web UI. Everything lives in new files except the edits in `upstream.patch`.
+Extends [llama-swap](https://github.com/mostlygeek/llama-swap)'s web UI (MIT, © its authors; the patch and kit are derived from it). Everything lives in new files except the edits in `upstream.patch`.
 
 | Where | What it does |
 |---|---|

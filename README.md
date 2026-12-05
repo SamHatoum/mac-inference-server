@@ -8,7 +8,28 @@ This repo sets up a headless Apple Silicon Mac (reference machine: 16" MacBook P
 - It is reachable **only over Tailscale**: apps use an API key, and the browser UI uses your Tailscale login.
 - The **web UI** is llama-swap's own, extended with a Controls side panel, plus Video, Decide and Connect pages.
 
-Everything here was rebuilt from the real server. `CHANGELOG.md` records how it got here, and `AGENTS.md` is the briefing for an AI agent session that maintains it.
+`CHANGELOG.md` records how it got here, and `AGENTS.md` is the briefing for an AI agent session that maintains it.
+
+## How this repo was made (read this first)
+
+**I wrote this after the fact.** The server was built by hand and with AI agent sessions over a few days, by trial and error. Once it worked, I reconstructed the steps into these scripts and docs from the live machine, my shell history and the session logs.
+
+That means:
+- The scripts describe the **end state**, not the literal commands that were run. Dead ends and fixes are in `CHANGELOG.md`.
+- The individual pieces were checked against the running server: generated config matches, the dry runs match, and `laptop/drift.sh` reports no drift. **The full install has not yet been run end to end on a fresh Mac.** Expect to fix things the first time, and please open an issue or PR when you do.
+- It is one person's setup, shared as a reference. It's not a supported product.
+
+## Who this is for, and the risks
+
+- **Hardware.** The model lineup assumes 96 GB of unified memory and about 700 GB of free disk. On a smaller Mac, edit `server/models.tsv` and `server/gen_config.py` down to models that fit.
+- **A dedicated machine.** The Mac does nothing else. Don't run this on your daily computer.
+- **Security trade-offs.**
+  - `05-debloat.sh` needs **System Integrity Protection off**.
+  - It also disables about 300 Apple services: iCloud, App Store, Software Update notifications, Time Machine, AirPlay, printing and crash reporting.
+  - FileVault is off so the Mac can boot unattended.
+
+  Read `docs/01-base-macos.md` before you start. Every step can be skipped or undone (`05-debloat.sh --undo`).
+- **Single owner.** The API is reachable only over your tailnet, and the web UI admits one Tailscale login.
 
 ## Architecture
 
@@ -84,3 +105,11 @@ The repo contains none:
 - **API key:** generated at install time into `~/inference/api-key` (mode 600). It also ends up in `config.yaml` and the Caddyfile on the server, never in git.
 - **Tailscale:** you approve the login URL yourself. No auth keys are stored.
 - **`server/config.env`:** holds your Tailscale login and is git-ignored.
+
+## Credits and license
+
+This repo is MIT licensed (see `LICENSE`). It configures, and doesn't include, the work of others:
+- [llama-swap](https://github.com/mostlygeek/llama-swap) (MIT). `llama-swap-ui/upstream.patch` and the extension kit modify and extend its web UI.
+- [mac-os-debloat](https://github.com/OleksandrKrupko/mac-os-debloat) (MIT). `server/system/debloat/` is a snapshot of the services its "disable all" turned off, plus the additions described in the docs.
+- [oMLX](https://github.com/jundot/omlx), [mlx-serve](https://github.com/ddalcu/mlx-serve), [mflux](https://github.com/filipstrand/mflux), [jev-style](https://github.com/lawrence3699/jev-style), llama.cpp, Caddy, and Tailscale.
+- The models are downloaded at install time under their own licenses. Check each model card before you use one, especially for commercial use.

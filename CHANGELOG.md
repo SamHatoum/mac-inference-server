@@ -1,6 +1,6 @@
 # Changelog
 
-Dates are 2026, Pacific time. Each entry says what changed on the reference server and why.
+This is the build log of the reference server, including the dead ends. The scripts in this repo were written afterwards from this history (see "How this repo was made" in the README). Dates are 2026, Pacific time.
 
 ## Before this project (owner, by hand)
 - MacBook Pro M2 Max 96 GB / 2 TB on macOS 26.7: FileVault off, SIP off (Recovery, `csrutil disable`), Spotlight indexing off, `pmset sleep 0 disksleep 0 displaysleep 5 autorestart 1`, sleep helper `mac-ac-disablesleep` (built with the CLT SDK), Homebrew, agent CLIs (Claude Code, Codex, Grok).
