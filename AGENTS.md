@@ -66,6 +66,9 @@ You are working on a headless Mac inference server. Read this whole file, `READM
 
 ## How to change the model lineup
 
+To refresh the whole lineup unattended, or to build one for a different Mac, follow `docs/upgrades/model-hunt.md`. Its overnight ground rules replace the usual ask-first rule for downloads, but never for deletions or runtime upgrades.
+
+
 1. Edit `server/gen_config.py`:
    - the table `T`;
    - `CAPS` (the in/out modalities that drive which playground tab shows the model);

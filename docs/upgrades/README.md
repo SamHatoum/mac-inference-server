@@ -19,6 +19,7 @@ Every upgrade follows the same loop:
 | llama-swap (and the UI kit) | [llama-swap.md](llama-swap.md) |
 | oMLX | [omlx.md](omlx.md) |
 | Add, replace or remove a model | [models.md](models.md) |
+| Find the best models for this machine (unattended, overnight) | [model-hunt.md](model-hunt.md) |
 | mlx-serve, mflux | [media-runtimes.md](media-runtimes.md) |
 | jev-style, W1, llama.cpp-jev | [decision-models.md](decision-models.md) |
 | Caddy, Tailscale | [caddy-tailscale.md](caddy-tailscale.md) |

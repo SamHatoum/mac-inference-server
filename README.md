@@ -21,7 +21,7 @@ That means:
 
 ## Who this is for, and the risks
 
-- **Hardware.** The model lineup assumes 96 GB of unified memory and about 700 GB of free disk. On a smaller Mac, edit `server/models.tsv` and `server/gen_config.py` down to models that fit.
+- **Hardware.** The model lineup assumes 96 GB of unified memory and about 700 GB of free disk. On a different Mac, have an agent run the overnight model hunt (`docs/upgrades/model-hunt.md`). It researches the latest models, then downloads, configures, tests and tunes whatever fits. Its paper mode drafts a lineup for a given RAM size without downloading anything.
 - **A dedicated machine.** The Mac does nothing else. Don't run this on your daily computer.
 - **Security trade-offs.**
   - `05-debloat.sh` needs **System Integrity Protection off**.
